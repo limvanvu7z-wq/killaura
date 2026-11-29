@@ -3,6 +3,7 @@ package com.example.simpleaura;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.EnumCreatureType;
 import net.minecraft.entity.IEntityOwnable;
@@ -21,34 +22,74 @@ import net.minecraftforge.fml.common.gameevent.InputEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 
+import java.util.Locale;
+
 @Mod(modid = "simpleaura", name = "Simple KillAura", version = "1.0",
         clientSideOnly = true, acceptableRemoteVersions = "*")
 public class SimpleAura {
 
-    /** Tam danh (block). Nen de tu 3.0 den 5.0. */
-    private static final double RANGE = 4.0;
+    /** Gioi han tam danh (block). Server vanilla tu choi don danh xa hon 6. */
+    private static final double MIN_RANGE = 3.0;
+    private static final double MAX_RANGE = 6.0;
+    /** Tam voi mac dinh cua Forge, phan vuot qua duoc cong vao tam danh. */
+    private static final double DEFAULT_REACH = 5.0;
+
+    private double baseRange = 4.0;
+
+    /** Mob KHONG bi danh: ghi mot phan ten, chu thuong. Vi du: {"aegis", "ten_khac"} */
+    private static final String[] IGNORED = {"aegis"};
 
     private final KeyBinding toggleKey =
             new KeyBinding("Bat/tat KillAura", Keyboard.KEY_K, "Simple KillAura");
+
+    private final KeyBinding rangeUpKey =
+            new KeyBinding("Tang tam danh", Keyboard.KEY_RBRACKET, "Simple KillAura");
+    private final KeyBinding rangeDownKey =
+            new KeyBinding("Giam tam danh", Keyboard.KEY_LBRACKET, "Simple KillAura");
 
     private boolean enabled = false;
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         ClientRegistry.registerKeyBinding(toggleKey);
+        ClientRegistry.registerKeyBinding(rangeUpKey);
+        ClientRegistry.registerKeyBinding(rangeDownKey);
         MinecraftForge.EVENT_BUS.register(this);
     }
 
     @SubscribeEvent
     public void onKey(InputEvent.KeyInputEvent event) {
-        if (!toggleKey.isPressed()) {
-            return;
-        }
-        enabled = !enabled;
         Minecraft mc = Minecraft.getMinecraft();
+        if (toggleKey.isPressed()) {
+            enabled = !enabled;
+            showMessage(mc, "KillAura: " + (enabled ? "BAT" : "TAT"));
+        }
+        if (rangeUpKey.isPressed()) {
+            changeRange(mc, 0.5);
+        }
+        if (rangeDownKey.isPressed()) {
+            changeRange(mc, -0.5);
+        }
+    }
+
+    private void changeRange(Minecraft mc, double amount) {
+        baseRange = Math.max(MIN_RANGE, Math.min(MAX_RANGE, baseRange + amount));
         if (mc.player != null) {
-            mc.player.sendStatusMessage(
-                    new TextComponentString("KillAura: " + (enabled ? "BAT" : "TAT")), true);
+            showMessage(mc, "Tam danh: " + baseRange + " (thuc te: " + getRange(mc) + ")");
+        }
+    }
+
+    /** Tam danh da chon + phan tam voi duoc vu khi/bauble cong them. */
+    private double getRange(Minecraft mc) {
+        double reach = mc.player.getEntityAttribute(EntityPlayer.REACH_DISTANCE)
+                .getAttributeValue();
+        double bonus = Math.max(0.0, reach - DEFAULT_REACH);
+        return Math.min(MAX_RANGE, baseRange + bonus);
+    }
+
+    private void showMessage(Minecraft mc, String text) {
+        if (mc.player != null) {
+            mc.player.sendStatusMessage(new TextComponentString(text), true);
         }
     }
 
@@ -81,7 +122,7 @@ public class SimpleAura {
 
     private EntityLivingBase findTarget(Minecraft mc) {
         EntityLivingBase best = null;
-        double bestDistance = RANGE;
+        double bestDistance = getRange(mc);
 
         for (Entity entity : mc.world.loadedEntityList) {
             if (!(entity instanceof EntityLivingBase) || !isHostile(entity)) {
@@ -98,8 +139,20 @@ public class SimpleAura {
         return best;
     }
 
+    /** So voi ca ID (vd "mod:ten_mob") va ten hien thi cua mob. */
+    private boolean isIgnored(Entity entity) {
+        String names = (EntityList.getKey(entity) + " " + entity.getName())
+                .toLowerCase(Locale.ROOT);
+        for (String ignored : IGNORED) {
+            if (names.contains(ignored)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isHostile(Entity entity) {
-        if (entity instanceof EntityPlayer) {
+        if (entity instanceof EntityPlayer || isIgnored(entity)) {
             return false;
         }
         // Quai trung lap: danh vao se choc gian ca bay
