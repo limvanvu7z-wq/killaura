@@ -11,6 +11,8 @@ import net.minecraft.entity.monster.EntityEnderman;
 import net.minecraft.entity.monster.EntityPigZombie;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraftforge.common.MinecraftForge;
@@ -23,6 +25,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 
 import java.util.Locale;
+import java.util.UUID;
 
 @Mod(modid = "simpleaura", name = "Simple KillAura", version = "1.0",
         clientSideOnly = true, acceptableRemoteVersions = "*")
@@ -34,7 +37,10 @@ public class SimpleAura {
     /** Tam voi mac dinh cua Forge, phan vuot qua duoc cong vao tam danh. */
     private static final double DEFAULT_REACH = 5.0;
 
-    /** Game tu choi don danh vao muc tieu bi che neu cach tu 3 block tro len. */
+    /**
+     * Server tu choi don danh thuong vao muc tieu bi che neu cach tu 3 block tro len.
+     * O the gioi cua chinh minh, mod cho server noi bo ra don truc tiep.
+     */
     private static final double WALL_RANGE = 3.0;
 
     private double baseRange = 4.0;
@@ -127,9 +133,39 @@ public class SimpleAura {
 
         EntityLivingBase target = findTarget(mc);
         if (target != null) {
+            attack(mc, target);
+        }
+    }
+
+    private void attack(Minecraft mc, EntityLivingBase target) {
+        IntegratedServer server = mc.getIntegratedServer();
+        boolean blockedAndFar = !mc.player.canEntityBeSeen(target)
+                && mc.player.getDistance(target) >= WALL_RANGE;
+        if (!blockedAndFar || server == null) {
             mc.playerController.attackEntity(mc.player, target);
             mc.player.swingArm(EnumHand.MAIN_HAND);
+            return;
         }
+
+        final UUID playerId = mc.player.getUniqueID();
+        final int targetId = target.getEntityId();
+        mc.player.resetCooldown();
+        server.addScheduledTask(() -> {
+            EntityPlayerMP serverPlayer = server.getPlayerList().getPlayerByUUID(playerId);
+            if (serverPlayer == null) {
+                return;
+            }
+            Entity serverTarget = serverPlayer.world.getEntityByID(targetId);
+            if (serverTarget != null && serverTarget.isEntityAlive()) {
+                serverPlayer.attackTargetEntityWithCurrentItem(serverTarget);
+            }
+            // Vung tay sau khi danh, neu khong thanh hoi chieu bi dat lai truoc don
+            mc.addScheduledTask(() -> {
+                if (mc.player != null) {
+                    mc.player.swingArm(EnumHand.MAIN_HAND);
+                }
+            });
+        });
     }
 
     private EntityLivingBase findTarget(Minecraft mc) {
@@ -143,7 +179,8 @@ public class SimpleAura {
             EntityLivingBase living = (EntityLivingBase) entity;
             double distance = mc.player.getDistance(living);
             boolean reachable = mc.player.canEntityBeSeen(living)
-                    || (throughWalls && distance < WALL_RANGE);
+                    || (throughWalls
+                    && (distance < WALL_RANGE || mc.getIntegratedServer() != null));
             if (living.isEntityAlive() && distance <= bestDistance && reachable) {
                 best = living;
                 bestDistance = distance;
