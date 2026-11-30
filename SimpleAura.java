@@ -34,7 +34,11 @@ public class SimpleAura {
     /** Tam voi mac dinh cua Forge, phan vuot qua duoc cong vao tam danh. */
     private static final double DEFAULT_REACH = 5.0;
 
+    /** Game tu choi don danh vao muc tieu bi che neu cach tu 3 block tro len. */
+    private static final double WALL_RANGE = 3.0;
+
     private double baseRange = 4.0;
+    private boolean throughWalls = true;
 
     /** Mob KHONG bi danh: ghi mot phan ten, chu thuong. Vi du: {"aegis", "ten_khac"} */
     private static final String[] IGNORED = {"aegis"};
@@ -47,6 +51,9 @@ public class SimpleAura {
     private final KeyBinding rangeDownKey =
             new KeyBinding("Giam tam danh", Keyboard.KEY_LBRACKET, "Simple KillAura");
 
+    private final KeyBinding wallKey = new KeyBinding(
+            "Bat/tat danh xuyen tuong", Keyboard.KEY_BACKSLASH, "Simple KillAura");
+
     private boolean enabled = false;
 
     @Mod.EventHandler
@@ -54,6 +61,7 @@ public class SimpleAura {
         ClientRegistry.registerKeyBinding(toggleKey);
         ClientRegistry.registerKeyBinding(rangeUpKey);
         ClientRegistry.registerKeyBinding(rangeDownKey);
+        ClientRegistry.registerKeyBinding(wallKey);
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -69,6 +77,10 @@ public class SimpleAura {
         }
         if (rangeDownKey.isPressed()) {
             changeRange(mc, -0.5);
+        }
+        if (wallKey.isPressed()) {
+            throughWalls = !throughWalls;
+            showMessage(mc, "Xuyen tuong: " + (throughWalls ? "BAT" : "TAT"));
         }
     }
 
@@ -130,8 +142,9 @@ public class SimpleAura {
             }
             EntityLivingBase living = (EntityLivingBase) entity;
             double distance = mc.player.getDistance(living);
-            if (living.isEntityAlive() && distance <= bestDistance
-                    && mc.player.canEntityBeSeen(living)) {
+            boolean reachable = mc.player.canEntityBeSeen(living)
+                    || (throughWalls && distance < WALL_RANGE);
+            if (living.isEntityAlive() && distance <= bestDistance && reachable) {
                 best = living;
                 bestDistance = distance;
             }
